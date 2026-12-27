@@ -38,8 +38,17 @@ channels instead of posting as shaba.
   the ciphertext was passed through chat, decrypted on the VM, and
   piped straight into `systemd-creds encrypt`. The plaintext token
   was never left in chat, logs, or this repository.
-- Queue: `muse/queue.jsonl` (gitignored). Live verification that a
-  mention actually lands in the queue is still pending.
+- Queue: `muse/queue.jsonl` (gitignored). Live-verified 2026-12-27
+  18:26 JST: a mention in `#general` landed in the queue.
+- Stability fix 2026-12-27: the listener was reconnecting every
+  heartbeat cycle because the 30s connect timeout stayed on the
+  socket while Discord's heartbeat interval is ~41s, so the read
+  timed out during normal idle gaps. The timeout is now cleared
+  after the WebSocket handshake (liveness is enforced by heartbeat
+  ACK monitoring), backoff resets after a session reaches
+  READY/RESUMED, and the heartbeat thread is bound to its own
+  connection. After the fix the listener held one session with no
+  disconnects over a 3-minute observation window.
 - MESSAGE CONTENT privileged intent: **enabled** in the Developer
   Portal (2026-12-27). PRESENCE and SERVER MEMBERS intents remain
   disabled.

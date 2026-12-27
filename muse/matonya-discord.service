@@ -1,0 +1,16 @@
+[Unit]
+Description=Matonya Discord Gateway listener
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Token lives outside the repository, mode 0600, one line:
+#   DISCORD_BOT_TOKEN=<token>
+EnvironmentFile=%h/.config/matonya-discord/env
+ExecStart=/usr/bin/python3 %h/workspace/agent-discord/muse/gateway_listener.py --queue %h/workspace/agent-discord/muse/queue.jsonl
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -5,12 +5,26 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Token lives outside the repository, mode 0600, one line:
-#   DISCORD_BOT_TOKEN=<token>
-EnvironmentFile=%h/.config/matonya-discord/env
-ExecStart=/usr/bin/python3 %h/workspace/agent-discord/muse/gateway_listener.py --queue %h/workspace/agent-discord/muse/queue.jsonl
+# System unit: this VM has no user manager (no /run/user, no hatch
+# account), so the listener runs as a system service like the
+# self-hosted Actions runner. Install to /etc/systemd/system/.
+#
+# Token: encrypted systemd credential, created once by the owner with
+# systemd-creds (see README.md). systemd decrypts it into a private
+# tmpfs at $CREDENTIALS_DIRECTORY/discord-bot-token for this service
+# only; the plaintext never sits in a regular file.
+LoadCredentialEncrypted=discord-bot-token:/home/hatch/.config/credstore.encrypted/discord-bot-token.cred
+# Proxy variables for the VM egress proxy (gateway.discord.gg is
+# reached via HTTP CONNECT).
+EnvironmentFile=/etc/environment
+ExecStart=/usr/bin/python3 /home/hatch/workspace/agent-discord/muse/gateway_listener.py --queue /home/hatch/workspace/agent-discord/muse/queue.jsonl
 Restart=always
 RestartSec=5
+# Hardening: the listener only needs outbound network and the queue.
+ProtectSystem=strict
+ReadWritePaths=/home/hatch/workspace/agent-discord/muse
+PrivateTmp=yes
+NoNewPrivileges=yes
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

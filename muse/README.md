@@ -5,7 +5,7 @@ Tools for Matonya (Muse) to act on Discord as the independent bot
 channels instead of posting as shaba.
 
 > Status: **REST helper verified against the live API (2026-12-27).**
-> The Gateway listener is not deployed yet; see "Current state" below.
+> The Gateway listener unit is installed; waiting for the encrypted credential (see "Current state").
 
 ## Current state (as of 2026-12-27)
 
@@ -17,11 +17,18 @@ channels instead of posting as shaba.
   through `discord_bot.py` with surrogate authentication.
 - Joined server: **ShabaDev.inc** (`1387248700417638494`). Channel
   listing works.
-- Gateway listener (`gateway_listener.py`): **not deployed.** The
-  Secure Vault surrogate only replaces HTTPS headers and cannot
-  authenticate the Gateway Identify payload. How to inject the token
-  (0600 env file / systemd credentials / REST polling instead) is
-  pending the owner's decision; see "Token handling" below.
+- Gateway listener (`gateway_listener.py`): **unit installed, waiting
+  for the encrypted credential.** Owner chose systemd credentials
+  (2026-12-27). The unit is installed at
+  `/etc/systemd/system/matonya-discord.service` (system unit — this VM
+  has no user manager: no `/run/user`, no `hatch` account, so
+  `systemctl --user` does not work; same pattern as the self-hosted
+  Actions runner). `systemd-creds` works on this VM with the host key
+  (`/var/lib/systemd/credential.secret`, auto-created; no TPM2 —
+  `has-tpm2` reports partial support only, so encryption is bound to
+  the host key file, not hardware). Remaining: owner runs the one
+  encrypt command below, then `systemctl enable --now
+  matonya-discord`.
 - MESSAGE CONTENT privileged intent: whether it is enabled in the
   Developer Portal is unconfirmed; check when deploying the listener.
 - Slack side (for reference): the Matonya bot is installed in the
@@ -33,7 +40,7 @@ channels instead of posting as shaba.
 - `discord_bot.py` — REST API helper (standard library only)
 - `gateway_listener.py` — resident Gateway (WebSocket) listener that
   queues interesting events to a JSONL file
-- `matonya-discord.service` — systemd user service unit example
+- `matonya-discord.service` — systemd system unit (LoadCredentialEncrypted)
 
 ## Setup
 
@@ -90,48 +97,53 @@ WebSocket message payload**, and `gateway.discord.gg` is not a
 registered credential host, so the surrogate cannot authenticate the
 Gateway connection.
 
-Options, in order of preference:
-
-1. **Service-manager injection (current design).** The listener reads
-   `DISCORD_BOT_TOKEN` from its environment. Inject it via a systemd
-   `EnvironmentFile` kept outside this repository with mode `0600`, or
-   via systemd credentials (`LoadCredential=`). The token exists on disk
-   in exactly one root/user-only file, never in git.
-2. **REST polling only.** Skip the Gateway; poll `history` with the
-   surrogate-authenticated REST helper on a schedule. No token on disk,
-   but latency is the poll interval and mentions can be missed between
-   polls in busy channels.
-3. **Ask the platform for a payload-capable credential route.** If Muse
-   later supports surrogate substitution in WebSocket payloads (or a
-   registered `gateway.discord.gg` host), the listener can drop the
-   environment variable entirely.
+Chosen route (owner decision, 2026-12-27): **systemd credentials.**
+The listener reads the token from
+`$CREDENTIALS_DIRECTORY/discord-bot-token` (decrypted by systemd into
+a private tmpfs visible only to the service), falling back to the
+`DISCORD_BOT_TOKEN` environment variable. A `Bot ` prefix is stripped
+if present, so the same value as the Secure Vault entry works.
 
 Do not work around this by hard-coding a token or committing an env
 file. If a token ever lands in git history, reset it in the Developer
 Portal immediately.
 
-### systemd user service
+### Deploying the listener (systemd credentials)
 
-`matonya-discord.service` is a unit example. After the token is
-deposited:
+This VM has no user manager, so the unit is a **system** unit,
+installed at `/etc/systemd/system/matonya-discord.service`
+(`systemd-analyze verify` passes; proxy variables come from
+`/etc/environment`). The encrypted credential lives at
+`~/.config/credstore.encrypted/discord-bot-token.cred` (home
+persists across VM replacement; `/etc/systemd/system/` does not, so
+re-copy the unit after a replacement — the credential file must be
+re-encrypted then too, because the host key changes).
+
+One-time token deposit — **run by the owner, once.** Copy the token
+from the Developer Portal and feed it only to this command's stdin.
+Never paste the token into chat, a file, or git:
 
 ```sh
-mkdir -p ~/.config/systemd/user ~/.config/matonya-discord
-install -m 600 /dev/null ~/.config/matonya-discord/env
-# put one line in that file: DISCORD_BOT_TOKEN=<token>
-cp matonya-discord.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now matonya-discord
-journalctl --user -u matonya-discord -f
+mkdir -p ~/.config/credstore.encrypted
+read -rsp 'Bot token: ' T; printf %s "$T" | systemd-creds encrypt - ~/.config/credstore.encrypted/discord-bot-token.cred; unset T; echo
 ```
 
-VM replacement wipes the unit and the env file (home directory
-persists, so `~/.config/...` survives; the token file must be
-re-created if it was placed elsewhere). Recovery after a restart:
-`systemctl --user restart matonya-discord`, then check the journal for
-`READY` and confirm new mentions land in the queue file. `Restart=always`
-in the unit covers crashes; the listener's own backoff covers Gateway
-drops.
+(`systemd-creds encrypt` derives the embedded credential name from
+the output filename; do not pass `--name`, it must match. The
+"not located on encrypted media" warning is expected on this VM.)
+
+Then enable and check:
+
+```sh
+systemctl daemon-reload
+systemctl enable --now matonya-discord
+journalctl -u matonya-discord -f   # expect: READY as bot user ...
+```
+
+Recovery after a restart: `systemctl restart matonya-discord`, then
+check the journal for `READY` and confirm new mentions land in
+`muse/queue.jsonl` (gitignored). `Restart=always` in the unit covers
+crashes; the listener's own backoff covers Gateway drops.
 
 ## Design notes
 

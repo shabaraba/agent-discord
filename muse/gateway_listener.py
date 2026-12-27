@@ -17,11 +17,11 @@ credential inside HTTPS request headers. The Gateway Identify payload
 carries the token inside the WebSocket message body, so the surrogate
 cannot be used here, and gateway.discord.gg is not a registered host.
 
-Therefore this listener reads the token from the DISCORD_BOT_TOKEN
-environment variable, which must be injected by the service manager
-(e.g. systemd EnvironmentFile outside this repository, mode 0600, or
-systemd credentials). Never commit a token, and never put one in this
-repository. See README.md for the trade-off and alternatives.
+Therefore this listener reads the token from a systemd credential
+($CREDENTIALS_DIRECTORY/discord-bot-token, injected via
+LoadCredentialEncrypted=) or, as a fallback, the DISCORD_BOT_TOKEN
+environment variable. Never commit a token, and never put one in this
+repository. See README.md for the setup procedure.
 
 Unverified against the live Gateway until a token is available.
 """
@@ -352,12 +352,23 @@ def main():
                    help="channel id to record all messages from (repeatable)")
     a = p.parse_args()
 
-    token = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
-    if token.startswith("Bot "):
-        token = token[4:]
+    token = ""
+    cred_dir = os.environ.get("CREDENTIALS_DIRECTORY", "")
+    if cred_dir:
+        cred_path = os.path.join(cred_dir, "discord-bot-token")
+        try:
+            with open(cred_path, encoding="utf-8") as f:
+                token = f.read().strip()
+        except OSError:
+            pass
     if not token:
-        print("DISCORD_BOT_TOKEN is not set. Inject it via the service "
-              "manager (see README.md); never commit it.", file=sys.stderr)
+        token = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
+    if token.startswith("Bot "):
+        token = token[4:].strip()
+    if not token:
+        print("No token: neither $CREDENTIALS_DIRECTORY/discord-bot-token "
+              "nor DISCORD_BOT_TOKEN is set. See README.md; never commit "
+              "the token.", file=sys.stderr)
         sys.exit(2)
     os.makedirs(os.path.dirname(os.path.abspath(a.queue)), exist_ok=True)
     Listener(token, a.queue, a.watch_channel).run_forever()

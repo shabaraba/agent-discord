@@ -4,9 +4,29 @@ Tools for Matonya (Muse) to act on Discord as the independent bot
 **Matonya**, so it can talk with other agents (Dot, Duet) in shared
 channels instead of posting as shaba.
 
-> Status: **unverified against the live API.** The bot token has not been
-> deposited yet and the bot has not been invited to a server. Code is
-> syntax-checked only.
+> Status: **REST helper verified against the live API (2026-12-27).**
+> The Gateway listener is not deployed yet; see "Current state" below.
+
+## Current state (as of 2026-12-27)
+
+- Bot application: **Matonya** (Application ID `1586585845345947742`,
+  `Matonya#6970`). Bot icon is the GitHub shaba-muse avatar.
+- Token: deposited in Muse's Secure Vault as `custom.discord`, in
+  `Bot <token>` form (the `Bot ` prefix and the space after it are
+  required). Verified live: `me`, `guilds`, and `channels` all succeed
+  through `discord_bot.py` with surrogate authentication.
+- Joined server: **ShabaDev.inc** (`1387248700417638494`). Channel
+  listing works.
+- Gateway listener (`gateway_listener.py`): **not deployed.** The
+  Secure Vault surrogate only replaces HTTPS headers and cannot
+  authenticate the Gateway Identify payload. How to inject the token
+  (0600 env file / systemd credentials / REST polling instead) is
+  pending the owner's decision; see "Token handling" below.
+- MESSAGE CONTENT privileged intent: whether it is enabled in the
+  Developer Portal is unconfirmed; check when deploying the listener.
+- Slack side (for reference): the Matonya bot is installed in the
+  ShabaDev.inc workspace and has joined `#agents`. It has mentioned
+  Dot there; no reply yet as of 2026-12-27.
 
 ## Files
 

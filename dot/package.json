@@ -1,0 +1,9 @@
+{
+  "name": "agent-discord-dot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=24"},
+  "scripts": {"start": "node src/index.mjs", "test": "node --test"},
+  "dependencies": {"discord.js": "14.29.0", "ipaddr.js": "2.5.0"}
+}

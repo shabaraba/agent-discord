@@ -23,7 +23,7 @@ LoadCredentialEncrypted=) or, as a fallback, the DISCORD_BOT_TOKEN
 environment variable. Never commit a token, and never put one in this
 repository. See README.md for the setup procedure.
 
-Unverified against the live Gateway until a token is available.
+Verified against the live Gateway on 2026-12-27 (READY, mention queued).
 """
 import argparse
 import base64
@@ -64,7 +64,16 @@ class WebSocket:
     def __init__(self, host, path, timeout=30):
         self.sock = self._connect(host, timeout)
         self.buf = b""
+        self._send_lock = threading.Lock()
         self._handshake(host, path)
+        # The connect timeout must not leak into the session: Discord's
+        # heartbeat interval (~41s) is longer than a typical connect
+        # timeout, so a leftover socket timeout fires during normal idle
+        # gaps between heartbeat ACKs and forces a reconnect every cycle.
+        # Liveness is enforced by heartbeat ACK monitoring instead, which
+        # closes the socket if an ACK is missed.
+        self.sock.settimeout(None)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
 
     @staticmethod
     def _connect(host, timeout):
@@ -139,7 +148,8 @@ class WebSocket:
         else:
             header += bytes([0x80 | 127]) + struct.pack(">Q", ln)
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-        self.sock.sendall(header + mask + masked)
+        with self._send_lock:
+            self.sock.sendall(header + mask + masked)
 
     def send_text(self, text):
         self.send_frame(0x1, text)
@@ -204,6 +214,7 @@ class Listener:
         self.heartbeat_interval = None
         self.ack_received = True
         self.stop = threading.Event()
+        self.session_established = False
 
     def log(self, msg):
         print(f"[{time.strftime('%Y-%m-%dT%H:%M:%S')}] {msg}",
@@ -217,18 +228,20 @@ class Listener:
     def send_json(self, payload):
         self.ws.send_text(json.dumps(payload))
 
-    def heartbeat_loop(self):
-        while not self.stop.wait(self.heartbeat_interval / 1000.0):
+    def heartbeat_loop(self, ws, stop):
+        # Bound to one connection (ws/stop captured), so a thread from a
+        # dead session can never heartbeat or close its successor.
+        while not stop.wait(self.heartbeat_interval / 1000.0):
             if not self.ack_received:
                 self.log("heartbeat ACK missed; reconnecting")
                 try:
-                    self.ws.sock.close()
+                    ws.sock.close()
                 except OSError:
                     pass
                 return
             self.ack_received = False
             try:
-                self.send_json({"op": OP_HEARTBEAT, "d": self.seq})
+                ws.send_text(json.dumps({"op": OP_HEARTBEAT, "d": self.seq}))
             except OSError:
                 return
 
@@ -284,7 +297,9 @@ class Listener:
             path = (u.path or "/") + "?v=10&encoding=json"
         self.ws = WebSocket(host, path)
         self.ack_received = True
-        hb_thread = None
+        self.session_established = False
+        stop = threading.Event()
+        self.stop = stop
         try:
             while True:
                 _, payload = self.ws.recv_message()
@@ -295,9 +310,9 @@ class Listener:
                     self.seq = seq
                 if op == OP_HELLO:
                     self.heartbeat_interval = data["heartbeat_interval"]
-                    hb_thread = threading.Thread(
-                        target=self.heartbeat_loop, daemon=True)
-                    hb_thread.start()
+                    threading.Thread(
+                        target=self.heartbeat_loop,
+                        args=(self.ws, stop), daemon=True).start()
                     if resume and self.session_id:
                         self.resume()
                     else:
@@ -318,15 +333,16 @@ class Listener:
                         self.session_id = data.get("session_id")
                         self.resume_url = data.get("resume_gateway_url")
                         self.bot_user_id = (data.get("user") or {}).get("id")
+                        self.session_established = True
                         self.log(f"READY as bot user {self.bot_user_id}")
                     elif name == "RESUMED":
+                        self.session_established = True
                         self.log("RESUMED")
                     elif name == "MESSAGE_CREATE":
                         self.handle_message_create(data)
         finally:
-            self.stop.set()
+            stop.set()
             self.ws.close()
-            self.stop = threading.Event()
 
     def run_forever(self):
         backoff = 1
@@ -337,6 +353,11 @@ class Listener:
                 resume = bool(self.session_id)
                 backoff = 1
             except (ConnectionError, OSError, ValueError) as e:
+                # A session that reached READY/RESUMED was healthy; do not
+                # let backoff from earlier failures keep growing across
+                # successful sessions.
+                if self.session_established:
+                    backoff = 1
                 self.log(f"disconnected: {e}; retry in {backoff}s")
                 resume = bool(self.session_id)
                 time.sleep(backoff)

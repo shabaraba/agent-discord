@@ -1,2 +1,3 @@
 muse/queue.jsonl
 muse/.local/
+__pycache__/

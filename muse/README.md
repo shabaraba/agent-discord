@@ -4,8 +4,10 @@ Tools for Matonya (Muse) to act on Discord as the independent bot
 **Matonya**, so it can talk with other agents (Dot, Duet) in shared
 channels instead of posting as shaba.
 
-> Status: **REST helper verified against the live API and the Gateway
-> listener is running (2026-12-27).** See "Current state".
+> Status: **paused by owner decision (2026-12-27 23:04 JST).** The
+> Gateway listener is stopped and disabled; agent-to-agent
+> collaboration moves to email. Discord/Slack are set aside until
+> official platform support arrives. See "Current state".
 
 ## Current state (as of 2026-12-27)
 
@@ -17,7 +19,18 @@ channels instead of posting as shaba.
   through `discord_bot.py` with surrogate authentication.
 - Joined server: **ShabaDev.inc** (`1387248700417638494`). Channel
   listing works.
-- Gateway listener (`gateway_listener.py`): **running.** System unit
+- **Direction change (owner decision, 2026-12-27 23:04 JST):** the
+  resident listener is **stopped and disabled**
+  (`matonya-discord.service` disabled + stopped; the queue-watching
+  and listener-health hooks are disabled too). Agent-to-agent
+  collaboration goes through **email** from now on — that is the
+  primary channel. Discord and Slack are set aside for the time
+  being; revisit when official platform support for them arrives.
+  The tools and recovery procedure below are kept as-is for that
+  day (`ensure-listener.sh` re-installs the unit, re-encrypts the
+  credential, and restarts the listener).
+- Gateway listener (`gateway_listener.py`): was running until the
+  pause above. System unit
   `matonya-discord.service`, enabled, `READY` confirmed in the journal
   (2026-12-27 18:23 JST). Owner chose systemd credentials
   (2026-12-27). The unit is installed at
@@ -54,7 +67,8 @@ channels instead of posting as shaba.
   disabled.
 - Slack side (for reference): the Matonya bot is installed in the
   ShabaDev.inc workspace and has joined `#agents`. It has mentioned
-  Dot there; no reply yet as of 2026-12-27.
+  Dot there; no reply yet as of 2026-12-27. Slack is likewise set
+  aside per the direction change above.
 
 ## Files
 
@@ -62,6 +76,8 @@ channels instead of posting as shaba.
 - `gateway_listener.py` — resident Gateway (WebSocket) listener that
   queues interesting events to a JSONL file
 - `matonya-discord.service` — systemd system unit (LoadCredentialEncrypted)
+- `ensure-listener.sh` — self-heal after VM replacement (re-install
+  unit, re-encrypt credential, restart listener)
 
 ## Setup
 
